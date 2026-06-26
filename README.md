@@ -4,72 +4,28 @@
 
 This project investigates whether an intraday market regime observed up to a selected decision time tends to continue during the remaining part of the trading session.
 
-The analysis compares two approaches:
+The analysis compares:
 
 1. a historical continuation-probability baseline;
-2. a Logistic Regression model using features available only up to the decision time.
+2. a Logistic Regression model using information available only up to the decision time.
 
-The project also includes an exploratory mean-reversion extension for cases classified earlier in the day as `non_trend`.
+The project also includes an exploratory mean-reversion analysis for observations classified earlier as `non_trend`.
 
-The repository contains:
+The repository contains reusable Python modules, research notebooks, forward-period evaluation outputs, a deterministic synthetic dataset, a public demo and automated tests.
 
-* reusable Python modules;
-* research notebooks;
-* model evaluation outputs;
-* a deterministic synthetic dataset;
-* a public demo notebook;
-* automated tests;
-* methodology and limitations documentation.
-
-The original market dataset is not included because it was obtained from a licensed data provider.
+The original one-minute market dataset is not included because it was obtained from a licensed data provider.
 
 ---
 
 ## Research questions
 
-The project addresses three main questions.
+The project addresses three questions:
 
-### 1. Regime continuation
+1. How often does an intraday regime observed up to a selected decision time continue during the remaining session?
+2. Can Logistic Regression estimate continuation probability better than a historical baseline?
+3. When an earlier period was classified as `non_trend`, are large subsequent deviations frequently followed by partial reversals?
 
-If the market is classified up to a selected decision time as:
-
-* `trend_up`,
-* `trend_down`,
-* `non_trend`,
-
-how often is the remaining part of the session classified as the same regime?
-
-### 2. Probability estimation
-
-Can a Logistic Regression model estimate regime-continuation probability better than a simple historical baseline?
-
-### 3. Mean reversion after large deviations
-
-If the market is classified as `non_trend` up to the decision time and later moves significantly away from the reference price, how often does a partial reversal occur?
-
----
-
-## Core methodology
-
-For every trading date and decision time, the session is divided into two independent windows.
-
-### Partial window
-
-```text
-session start → decision time
-```
-
-This window contains only information available at the moment when the continuation probability would be estimated.
-
-### Future window
-
-```text
-strictly after decision time → session end
-```
-
-This window is used only to determine the realised future regime and the target variable.
-
-Each window is classified as:
+The analysed regimes are:
 
 ```text
 trend_up
@@ -77,7 +33,29 @@ trend_down
 non_trend
 ```
 
-The binary continuation target is defined as:
+---
+
+## Methodology
+
+For every trading date and decision time, the configured session is divided into two independent windows.
+
+### Partial window
+
+```text
+session start → decision time
+```
+
+This window contains only information available when the continuation probability would be estimated.
+
+### Future window
+
+```text
+strictly after decision time → session end
+```
+
+This window is used only to determine the realised future regime and target.
+
+The continuation target is defined as:
 
 ```python
 target_regime_continued = int(
@@ -93,26 +71,18 @@ trend_up → trend_up = continuation
 trend_down → trend_down = continuation
 ```
 
-All other regime transitions are treated as non-continuation.
+All other transitions are treated as non-continuation.
 
 ---
 
-## Session and decision times
-
-The final analysis uses:
+## Analysis configuration
 
 ```text
 Timezone: Europe/Warsaw
 Session: 00:00–22:00
-```
-
-Decision times:
-
-```text
-10:30
-11:00
-11:30
-12:00
+Decision times: 10:30, 11:00, 11:30, 12:00
+Development period: 2010–2021
+Forward period: 2022–2026
 ```
 
 The configured session is an analysis window and is not intended to represent the official exchange regular trading session.
@@ -121,7 +91,7 @@ The configured session is an analysis window and is not intended to represent th
 
 ## Data
 
-The project expects one-minute OHLCV futures data with the following schema:
+The pipeline expects one-minute OHLCV futures data with the following schema:
 
 ```text
 symbol
@@ -133,37 +103,24 @@ close
 volume
 ```
 
-The original licensed dataset is not included in the repository.
+For every local trading date, the contract with the highest total daily volume is selected and assigned the common continuous symbol `ES_CONT`.
 
-A deterministic synthetic sample is provided for:
+The continuous series is not back-adjusted.
 
-* demonstrating the pipeline;
-* validating the expected schema;
-* testing the continuous-contract logic;
-* testing regime classification;
-* running automated tests without licensed data.
+A deterministic synthetic dataset is included to support:
 
-The synthetic dataset must not be used to evaluate model performance or draw conclusions about real market behaviour.
+* public pipeline demonstration;
+* input-schema validation;
+* automated testing;
+* regime-classification examples.
 
----
-
-## Continuous contract
-
-For each local trading date:
-
-1. total daily volume is calculated for every available contract;
-2. the contract with the highest volume is selected;
-3. only rows from that contract are retained;
-4. the selected rows are assigned the common symbol `ES_CONT`;
-5. the original source symbol is preserved.
-
-The continuous contract is not back-adjusted.
+Synthetic data is not used to evaluate model performance or draw conclusions about real market behaviour.
 
 ---
 
 ## Historical baseline
 
-The historical baseline is calculated using the development period.
+The historical baseline is estimated on the development period.
 
 Rows are grouped by:
 
@@ -171,23 +128,19 @@ Rows are grouped by:
 decision_time + partial_regime
 ```
 
-For each group, the continuation probability is calculated as:
+For every group, the historical continuation probability is calculated as:
 
 ```text
 mean(target_regime_continued)
 ```
 
-Example:
-
-> Among development-period observations classified as `non_trend` at 11:00, what proportion were also classified as `non_trend` in the future window?
-
-The baseline uses only the historical continuation frequency for a given combination of decision time and partial regime.
+This provides a transparent benchmark for evaluating whether a machine-learning model adds useful information.
 
 ---
 
 ## Logistic Regression
 
-The Logistic Regression model uses only information available up to the decision time.
+The model uses only features known at the decision time.
 
 ### Numeric features
 
@@ -206,7 +159,7 @@ decision_time
 partial_regime
 ```
 
-The preprocessing pipeline includes:
+The preprocessing and modelling pipeline contains:
 
 ```text
 StandardScaler
@@ -214,63 +167,63 @@ OneHotEncoder(handle_unknown="ignore")
 LogisticRegression
 ```
 
-Columns calculated from the future window are excluded from the model features.
-
-The feature `partial_bars` was removed because it was strongly related to `decision_time` and added limited independent information.
+Future-window features are excluded from model inputs to prevent direct data leakage.
 
 ---
 
-## Development and forward split
-
-The data is split chronologically:
-
-```text
-Development period: 2010–2021
-Forward period: 2022–2026
-```
-
-The development period is used for:
-
-* estimating historical baseline probabilities;
-* fitting preprocessing transformations;
-* training Logistic Regression.
-
-The forward period is used only for final evaluation.
-
----
-
-## Evaluation
-
-The historical baseline and Logistic Regression are compared using:
-
-* accuracy;
-* Brier score;
-* log loss;
-* ROC AUC;
-* probability bucket analysis;
-* calibration analysis;
-* results by decision time;
-* results by partial regime;
-* yearly forward stability;
-* Logistic Regression coefficient analysis.
-
-### Forward-period results
+## Forward-period results
 
 | Model               | Accuracy | Brier score | Log loss | ROC AUC |
 | ------------------- | -------: | ----------: | -------: | ------: |
 | Historical baseline |    0.708 |       0.236 |    0.709 |   0.642 |
 | Logistic Regression |    0.700 |       0.224 |    0.666 |   0.669 |
 
-The historical baseline achieved slightly higher raw accuracy.
+The historical baseline achieved slightly higher binary accuracy.
 
-The Logistic Regression model produced better:
+Logistic Regression achieved better:
 
 * Brier score;
 * log loss;
 * ROC AUC;
 * probability separation across prediction buckets.
 
-This indicates that Logistic Regression was more useful as a probability-estimation and ranking model, even though it did not improve raw classification accuracy.
+This means the model added more value as a probability-estimation and ranking method than as a binary classifier.
+
+---
+
+## Key visual results
+
+### Continuation estimates by time and regime
+
+The chart compares observed forward continuation rates with the historical baseline and Logistic Regression estimates for each decision-time and partial-regime combination.
+
+It shows that model quality is not uniform across market regimes. The strongest and most frequent relationship is associated with `non_trend`, while `trend_up` and `trend_down` have smaller samples and less stable results.
+
+![Observed, baseline and Logistic Regression continuation rates by time and regime](outputs/ml/comparison_by_time_and_regime.png)
+
+### Probability calibration
+
+The calibration analysis compares predicted continuation probabilities with observed forward frequencies.
+
+The historical baseline concentrated predictions in a small number of probability groups and substantially overestimated the continuation probability of `non_trend`. Logistic Regression produced a broader probability distribution and improved overall probability quality, although it remained overconfident in some high-probability ranges.
+
+![Calibration curve for the historical baseline and Logistic Regression](outputs/ml/calibration_curve_baseline_vs_logistic.png)
+
+### Yearly forward stability
+
+The yearly analysis shows that `non_trend` continuation was relatively more stable across the forward period.
+
+Results for `trend_up` and `trend_down` varied considerably more because these regimes occurred less frequently and were represented by smaller yearly samples.
+
+![Yearly forward continuation rates by partial regime](outputs/ml/yearly_continuation_by_regime.png)
+
+### Mean-reversion extension
+
+The mean-reversion extension includes only observations where the partial regime was classified as `non_trend`.
+
+The chart below presents historical reversal rates after an upward trigger from the 11:00 reference price. Small partial reversals occurred frequently, while the probability decreased as the required reversal distance increased.
+
+![Historical mean-reversion rates after an upward trigger at 11:00](outputs/mean_reversion/reversal_rate_1100_up.png)
 
 ---
 
@@ -278,173 +231,98 @@ This indicates that Logistic Regression was more useful as a probability-estimat
 
 ### `non_trend` was the most common and stable regime
 
-The strongest continuation relationship was associated with:
+For forward-period observations classified earlier as `non_trend`:
 
 ```text
-partial_regime = non_trend
-```
-
-However, the historical baseline substantially overestimated the continuation probability of this regime in the forward period.
-
-For forward observations:
-
-```text
-Observed non_trend continuation rate: approximately 69%
+Observed continuation rate: approximately 69%
 Historical baseline estimate: approximately 88%
 Logistic Regression estimate: approximately 79%
 ```
 
-The Logistic Regression estimate was still overconfident but was closer to the observed forward frequency.
+The historical baseline substantially overestimated continuation.
 
-### Trend-regime continuation was much less frequent
+Logistic Regression remained overconfident, but its estimate was closer to the observed forward frequency.
 
-Forward continuation rates were approximately:
+### Trend continuation was less frequent
 
-```text
-trend_down: 20%
-trend_up: 20%
-```
+Forward continuation rates for `trend_up` and `trend_down` were approximately 20%.
 
-These regimes also had considerably smaller sample sizes and less stable yearly results.
+These regimes also had much smaller samples and less stable yearly results.
 
-### Probability quality improved with Logistic Regression
+### Logistic Regression improved probability quality
 
-The historical baseline concentrated most predictions in a small number of probability groups.
+The model did not improve raw accuracy, but it improved:
 
-Logistic Regression produced a broader probability distribution and improved:
-
-* ranking;
 * Brier score;
 * log loss;
-* calibration relative to the baseline.
+* ROC AUC;
+* probability ranking;
+* separation between probability buckets.
 
-The model was still overconfident in some high-probability ranges.
+### Relationships changed over time
 
-### Yearly stability differed by regime
+Development-period continuation probabilities did not transfer perfectly to the forward period.
 
-The `non_trend` continuation relationship remained relatively stable across forward years.
-
-The trend-regime results were much more volatile because of smaller sample sizes.
+This indicates that market-regime relationships are not constant and should not be assumed to remain stable indefinitely.
 
 ---
 
 ## Mean-reversion extension
 
-The mean-reversion analysis includes only cases satisfying:
+The extension tests whether large post-decision deviations are followed by partial reversals when:
 
 ```text
 partial_regime = non_trend
 ```
 
-For each decision time:
+For every qualifying observation:
 
-1. the close price at the decision time becomes the reference price;
-2. the algorithm searches for the first post-decision movement of a configured size;
-3. the movement may occur upward or downward;
-4. after the trigger is reached, the algorithm measures the later contrarian movement;
-5. reversal probabilities are calculated for several reversal distances.
+1. the close at the decision time becomes the reference price;
+2. the algorithm searches for the first upward or downward trigger;
+3. after reaching the trigger, it measures the largest contrarian move;
+4. reversal probabilities are calculated for several distances;
+5. development and forward results are compared.
 
-Example:
-
-```text
-Decision time: 11:00
-Reference price: 5000
-Upward trigger: +40 points
-Trigger price: 5040
-```
-
-The trigger is reached when:
+Tested trigger distances:
 
 ```text
-high >= 5040
+10, 15, 20, 25, 30 and 40 points
 ```
 
-A 10-point reversal is successful if the later price reaches:
+Tested reversal distances:
 
 ```text
-5030 or lower
+5, 10, 15 and 20 points
 ```
 
-The reversal is measured from the trigger level, not from the original reference price.
-
-### Tested values
-
-Trigger sizes:
+Relatively stable configurations were defined as having:
 
 ```text
-10
-15
-20
-25
-30
-40 points
+at least 100 triggered forward cases
+no more than a 10-percentage-point development-forward difference
 ```
 
-Reversal sizes:
+Several large deviations were frequently followed by partial reversals.
 
-```text
-5
-10
-15
-20 points
-```
+However, average maximum favourable and adverse excursions were often similar. The analysis does not model the order in which stop-loss and take-profit levels would be reached.
 
-The analysis also calculates:
-
-* maximum favourable excursion;
-* maximum adverse excursion;
-* development reversal rate;
-* forward reversal rate;
-* stability between development and forward.
-
-### Stability filter
-
-Configurations are considered relatively stable when:
-
-```text
-forward cases >= 100
-absolute development-forward reversal-rate difference <= 10 percentage points
-```
-
-The analysis identified a limited number of relatively stable configurations, often associated with larger price triggers.
-
-However, average MFE and MAE were frequently similar.
-
-Therefore, the extension shows a historical partial-reversal pattern but does not confirm a profitable trading strategy.
-
----
-
-## Important interpretation
-
-This project estimates historical continuation probabilities.
-
-It does not predict the future with certainty.
-
-A model probability such as:
-
-```text
-0.70
-```
-
-means that the case resembles historical observations associated with continuation at a similar estimated rate.
-
-It does not guarantee a 70% chance of continuation in live trading.
+It therefore identifies a historical path pattern, not a confirmed profitable trading strategy.
 
 ---
 
 ## Repository structure
 
 ```text
-Market_continuation_model/
+market-regime-continuation-model/
 │
 ├── README.md
 ├── requirements.txt
 ├── .gitignore
+├── LICENSE
 │
 ├── data/
 │   ├── README.md
 │   ├── raw/
-│   │   └── .gitkeep
 │   └── generated/
 │       ├── synthetic_es_1m_sample.csv
 │       └── synthetic_sample_scenarios.csv
@@ -504,7 +382,7 @@ python -m venv .venv
 source .venv/bin/activate
 ```
 
-Install the dependencies:
+Install dependencies:
 
 ```bash
 pip install -r requirements.txt
@@ -512,7 +390,7 @@ pip install -r requirements.txt
 
 ---
 
-## Running the public synthetic demo
+## Running the synthetic demo
 
 Generate the deterministic synthetic dataset:
 
@@ -527,34 +405,25 @@ Generated OHLCV rows: 29,040
 Generated business days: 22
 ```
 
-Build the synthetic regime snapshot dataset:
+Build the regime snapshot:
 
 ```bash
 python -m scripts.build_snapshot_dataset
 ```
 
-The generated output is saved to:
+The output is saved to:
 
 ```text
 outputs/demo/synthetic_regime_results.csv
 ```
 
-Open the demo notebook:
+The complete public demonstration is available in:
 
 ```text
 notebooks/00_demo_with_synthetic_data.ipynb
 ```
 
-The demo notebook shows:
-
-* synthetic-data loading;
-* basic input validation;
-* continuous-contract construction;
-* data preparation;
-* partial and future regime classification;
-* output generation.
-
-The demo is intended to confirm technical pipeline behaviour only.
+The demo confirms technical pipeline behaviour only.
 
 ---
 
@@ -568,16 +437,13 @@ python -m pytest
 
 The tests validate:
 
-* synthetic input existence;
+* synthetic input availability;
 * required input columns;
-* non-empty data;
-* one selected source contract per date;
-* expected continuous symbol;
-* non-empty regime results;
-* expected number of date and decision-time rows;
-* binary target values;
+* continuous-contract behaviour;
+* output row counts;
 * supported regime labels;
-* exclusion of future-window columns from the ML feature set.
+* binary target values;
+* exclusion of future-window columns from the ML feature dataset.
 
 Expected result:
 
@@ -587,89 +453,10 @@ Expected result:
 
 ---
 
-## Real-data requirements
-
-To reproduce the full analysis, place a compatible one-minute OHLCV dataset in a local raw-data folder.
-
-Required columns:
-
-```text
-symbol
-ts_event
-open
-high
-low
-close
-volume
-```
-
-The original licensed market data is not provided.
-
-Users are responsible for ensuring that their data source permits local analysis and storage.
-
----
-
-## Outputs
-
-### Baseline
-
-```text
-outputs/baseline/
-```
-
-Contains:
-
-* the full regime snapshot dataset;
-* historical continuation probabilities;
-* baseline evaluation results.
-
-### Machine learning
-
-```text
-outputs/ml/
-```
-
-Contains:
-
-* historical baseline and Logistic Regression metrics;
-* forward predictions;
-* bucket analysis;
-* calibration output;
-* results by time and regime;
-* yearly stability;
-* model coefficients.
-
-### Mean reversion
-
-```text
-outputs/mean_reversion/
-```
-
-Contains:
-
-* the mean-reversion dataset;
-* development summaries;
-* forward summaries;
-* stability comparisons;
-* stable configurations;
-* reversal-rate charts.
-
-### Demo
-
-```text
-outputs/demo/
-```
-
-Contains outputs generated from synthetic data.
-
----
-
 ## Detailed documentation
 
-Additional documentation is available in:
-
 * [Project scope](docs/project_scope.md)
-* [Regime rules](docs/regime_rules.md)
+* [Regime classification rules](docs/regime_rules.md)
 * [Methodology](docs/methodology.md)
 * [Limitations](docs/limitations.md)
 * [Data documentation](data/README.md)
@@ -682,18 +469,15 @@ The main limitations include:
 
 * manually selected regime thresholds;
 * sensitivity to session and decision-time definitions;
-* smaller samples for `trend_up` and `trend_down`;
-* variation in relationships between years;
+* smaller samples for trending regimes;
+* changing relationships across years;
 * no back-adjustment of the continuous contract;
 * imperfect probability calibration;
-* no transaction costs;
-* no commissions or slippage;
+* no transaction costs or slippage;
 * no position sizing;
-* no full SL/TP backtest;
+* no complete SL/TP backtest;
 * no intrabar execution modelling;
-* one-minute data cannot determine the order of high and low inside the same bar;
-* the original licensed dataset is not publicly available;
-* synthetic data is suitable only for technical demonstration.
+* no public access to the licensed source data.
 
 See [docs/limitations.md](docs/limitations.md) for the complete discussion.
 
@@ -703,17 +487,15 @@ See [docs/limitations.md](docs/limitations.md) for the complete discussion.
 
 Potential extensions include:
 
-* a path-dependent stop-loss and take-profit backtest;
-* explicit same-bar execution assumptions;
-* transaction-cost and slippage modelling;
 * probability recalibration;
-* nonlinear models;
+* threshold-sensitivity analysis;
 * rolling or expanding-window retraining;
+* nonlinear models;
 * additional volatility and time-of-day features;
-* regime-threshold sensitivity analysis;
 * testing on other instruments;
-* higher-frequency data for intrabar analysis;
-* a more advanced synthetic rollover example with competing contracts on the same date.
+* path-dependent SL/TP evaluation;
+* transaction-cost and slippage modelling;
+* higher-frequency data for intrabar execution analysis.
 
 ---
 
@@ -727,10 +509,10 @@ The project provides:
 * a historical continuation baseline;
 * a Logistic Regression comparison;
 * forward-period evaluation;
-* calibration and stability analysis;
+* calibration and yearly stability analysis;
 * an exploratory mean-reversion extension;
 * a public synthetic demo;
 * automated tests;
-* methodology and limitations documentation.
+* detailed methodology and limitations documentation.
 
-The project should be interpreted as a historical and machine-learning research study, not as a complete trading system or financial recommendation.
+This repository should be interpreted as a historical and machine-learning research project, not as a complete trading system or financial recommendation.
