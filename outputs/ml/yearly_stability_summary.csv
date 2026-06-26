@@ -1,0 +1,4 @@
+partial_regime,years,avg_observed_rate,min_observed_rate,max_observed_rate,std_observed_rate,avg_cases_per_year
+non_trend,5,67.9,62.5,72.0,4.0,760.8
+trend_down,5,18.2,0.0,42.2,15.6,69.6
+trend_up,5,16.4,0.0,30.8,11.3,78.4
